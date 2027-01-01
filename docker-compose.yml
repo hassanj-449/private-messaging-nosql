@@ -1,0 +1,62 @@
+# One small copy of each database. Enough to run the project on a laptop
+# (about 2 GB of memory). A real system would run several copies of each.
+services:
+  kafka:
+    image: apache/kafka:4.1.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: -Xmx512m -Xms256m
+    healthcheck:
+      test: /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 > /dev/null 2>&1
+      interval: 10s
+      timeout: 10s
+      retries: 15
+
+  cassandra:
+    image: cassandra:5.0
+    environment:
+      MAX_HEAP_SIZE: 1G
+      HEAP_NEWSIZE: 200M
+    healthcheck:
+      test: cqlsh -e "DESCRIBE KEYSPACES" > /dev/null 2>&1
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  mongodb:
+    image: mongo:8.0
+    healthcheck:
+      test: mongosh --quiet --eval "db.adminCommand('ping').ok"
+      interval: 10s
+      timeout: 10s
+      retries: 15
+
+  redis:
+    image: redis:7.4-alpine
+    healthcheck:
+      test: redis-cli ping
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    profiles: ["app"]        # started only by "docker compose run app ..."
+    environment:
+      KAFKA: kafka:9092
+      CASSANDRA: cassandra
+      MONGO: mongodb://mongodb:27017
+      REDIS: redis://redis:6379
+    depends_on:
+      kafka: {condition: service_healthy}
+      cassandra: {condition: service_healthy}
+      mongodb: {condition: service_healthy}
+      redis: {condition: service_healthy}
